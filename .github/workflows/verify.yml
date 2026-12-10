@@ -29,7 +29,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
         with:
-          go-version: '1.27.3'
+          go-version: '1.27.5'
       - name: Install Protoc
         uses: arduino/setup-protoc@v3
         with:
@@ -48,38 +48,11 @@ jobs:
       - name: Setup Go
         uses: actions/setup-go@v5
         with:
-          go-version: '1.27.3'
+          go-version: '1.27.5'
       - name: Install dependencies
         run: go mod download
-      - name: govulncheck
-        run: |
-          go run golang.org/x/vuln/cmd/govulncheck@v1.9.0 -json ./... > govulncheck.json
-          # Fail only on vulnerabilities that actually have a fix available.
-          # Findings with "Fixed in: N/A" (no patched version for the affected
-          # module yet, e.g. current github.com/docker/docker SDK) are reported
-          # for visibility but skipped, so they don't redden CI without a remedy.
-          if [ ! -s govulncheck.json ] || ! jq -s '.' govulncheck.json >/dev/null 2>&1; then
-            echo "govulncheck: unexpected error (no valid JSON output)"
-            exit 1
-          fi
-          FIXABLE=$(jq -s '
-            [ .[] | select(.osv != null).osv ] as $osvs |
-            [ .[] | select(.finding != null) ] as $findings |
-            [ $findings[] |
-              select(
-                .finding as $f |
-                ($osvs[] | select(.id == $f.osv)) as $osv |
-                ([ $osv.affected[]? | select(.package.name == $f.trace[0].module) ] as $aff |
-                  any($aff[]?.ranges[]?.events[]?; (.fixed // "") != "")
-                )
-              )
-            ] | length
-          ' govulncheck.json)
-          echo "govulncheck: ${FIXABLE} fixable vulnerability(ies); findings with no fix (Fixed in: N/A) are skipped"
-          if [ "${FIXABLE:-0}" -gt 0 ]; then
-            echo "Fixable vulnerabilities found - run 'govulncheck ./...' for details."
-            exit 1
-          fi
+      - name: govulncheck (all modules)
+        run: make govulncheck
 
   discover:
     runs-on: ubuntu-latest
@@ -89,7 +62,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
         with:
-          go-version: '1.27.3'
+          go-version: '1.27.5'
       - id: split
         run: |
           MATRIX=$(go run ./tools/cmd/split_test_groups)
@@ -109,7 +82,7 @@ jobs:
       - name: Setup Go
         uses: actions/setup-go@v5
         with:
-          go-version: '1.27.3'
+          go-version: '1.27.5'
       - name: Generate go.work
         run: make work
       - name: Run tests
@@ -126,7 +99,7 @@ jobs:
       - name: Setup Go
         uses: actions/setup-go@v5
         with:
-          go-version: '1.27.3'
+          go-version: '1.27.5'
       - name: Install dependencies
         run: go mod download
       - name: Build all modules
