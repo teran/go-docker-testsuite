@@ -10,6 +10,7 @@
 #   make lint              golangci-lint run ./... in every module
 #   make fmt               gofmt -l check in every module
 #   make tidy              go mod tidy in every module
+#   make govulncheck       govulncheck ./... in every module (fail on fixable)
 #   make tag v1.5.0        tag the core module as v1.5.0 and each application
 #                          module as applications/<name>/v1.5.0
 #   make work              (re)write go.work covering every module
@@ -24,7 +25,7 @@ MODULES := $(shell find . -name go.mod -not -path './.git/*' -not -path './tools
 # The root module is "."; application modules are everything else.
 APP_MODULES := $(filter-out .,$(MODULES))
 
-.PHONY: help build test vet lint fmt tidy tag-core tag-app work
+.PHONY: help build test vet lint fmt tidy govulncheck tag-core tag-app work
 
 help:
 	@echo "go-docker-testsuite multi-module tasks:"
@@ -34,6 +35,7 @@ help:
 	@echo "  make lint        golangci-lint run ./... + replace-directive check"
 	@echo "  make fmt         gofmt -l in every module"
 	@echo "  make tidy        go mod tidy in every module"
+	@echo "  make govulncheck  govulncheck ./... in every module (fail on fixable)"
 	@echo "  make tag-core V  tag only the core as V (e.g. v1.6.0)"
 	@echo "  make tag-app N V tag applications/N as applications/N/V"
 	@echo "  make work        (re)write go.work for all modules"
@@ -95,6 +97,32 @@ fmt:
 
 tidy:
 	$(call run-in-modules,go mod tidy)
+
+# Scan every module (root + applications) for vulnerabilities and fail only on
+# findings that actually have a fix available. govulncheck exits non-zero even
+# when it merely reports findings (e.g. exit 3 for "Fixed in: N/A"), so the
+# exit code is ignored here and the decision is driven purely by the JSON
+# output through the same jq filter used by CI. Each module is scanned in its
+# own directory so `./...` resolves against that module's go.mod.
+govulncheck:
+	@failed=0; \
+	for m in $(MODULES); do \
+		echo "==> [$$m] govulncheck"; \
+		(cd "$$m" && go run golang.org/x/vuln/cmd/govulncheck@v1.9.0 -json ./... > govulncheck.json) || true; \
+		if [ ! -s "$$m/govulncheck.json" ] || ! jq -s '.' "$$m/govulncheck.json" >/dev/null 2>&1; then \
+			echo "govulncheck: unexpected error (no valid JSON output) in $$m"; \
+			failed=1; \
+		else \
+			FIXABLE=$$(jq -s '[ .[] | select(.osv != null).osv ] as $$osvs | [ .[] | select(.finding != null) ] as $$findings | [ $$findings[] | select( .finding as $$f | ($$osvs[] | select(.id == $$f.osv)) as $$osv | ([ $$osv.affected[]? | select(.package.name == $$f.trace[0].module) ] as $$aff | any($$aff[]?.ranges[]?.events[]?; (.fixed // "") != "")) ) ] | length' "$$m/govulncheck.json"); \
+			echo "govulncheck [$$m]: $${FIXABLE:-0} fixable vulnerability(ies); findings with no fix (Fixed in: N/A) are skipped"; \
+			if [ "$${FIXABLE:-0}" -gt 0 ]; then \
+				echo "Fixable vulnerabilities found in $$m - run 'cd $$m && govulncheck ./...' for details."; \
+				failed=1; \
+			fi; \
+		fi; \
+		rm -f "$$m/govulncheck.json"; \
+	done; \
+	exit $$failed
 
 # Tagging for the multi-module layout. The core and each application live on
 # independent release cycles, so their tags are placed separately (a core tag
