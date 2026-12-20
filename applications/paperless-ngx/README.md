@@ -24,7 +24,9 @@ Gotenberg and Tika stay internal and are never exposed to the host.
 
 The client interface provides `URL()` / `MustURL()` (the web UI / REST API root,
 resolved to its own random host port), `Username()` / `Password()` (the admin
-credentials created during setup, used as HTTP Basic auth), and `Close(ctx)`.
+credentials created during setup, used as HTTP Basic auth), `Token(ctx)` /
+`MustToken()` (a Paperless-ngx API token for the admin user, used as
+`Authorization: Token <token>`), and `Close(ctx)`.
 
 No Paperless-ngx SDK dependency is embedded: this wrapper is deliberately
 stdlib-only, and the caller brings their own HTTP client (e.g. `net/http`) — the
@@ -144,6 +146,32 @@ func main() {
 Once Paperless-ngx is serving, an unauthenticated request to `<URL>` returns
 `200`, while `<URL>/api/` with `Authorization: Basic base64(user:pass)` (via
 `Username()` / `Password()`) returns `200`.
+
+## API token
+
+Most Paperless-ngx SDK clients authenticate with an API token sent as
+`Authorization: Token <token>` rather than HTTP Basic auth. The wrapper obtains
+one on demand for the admin user via the CSRF-protected `ObtainAuthToken` view
+(`POST /api/token/`):
+
+```go
+token, err := app.Token(ctx) // err is non-nil if the token could not be obtained
+// or, when an error is not expected:
+token := app.MustToken()
+
+req, err := http.NewRequestWithContext(ctx, http.MethodGet, app.MustURL()+"/api/", nil)
+if err != nil {
+    panic(err)
+}
+req.Header.Set("Authorization", "Token "+token)
+```
+
+`Token(ctx)` performs the CSRF dance internally (fetches the `csrftoken` cookie,
+then `POST /api/token/` with the admin credentials) and returns a fresh token on
+each call; `MustToken()` panics on error, mirroring `MustURL()`. Because the
+fetch happens after the instance is ready, it is fast and does not count against
+the 10-minute readiness budget. A request to `<URL>/api/` carrying
+`Authorization: Token <token>` returns `200`.
 
 ## Running the versioned tests
 

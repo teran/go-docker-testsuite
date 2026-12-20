@@ -22,11 +22,15 @@
 package paperlessngx
 
 import (
+	"bytes"
 	"context"
 	"encoding/base64"
+	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
+	"net/http/cookiejar"
+	"net/url"
 	"strings"
 	"testing"
 	"time"
@@ -81,6 +85,8 @@ const (
 type PaperlessNGX interface {
 	URL() (string, error)
 	MustURL() string
+	Token(ctx context.Context) (string, error)
+	MustToken() string
 	Username() string
 	Password() string
 	Close(ctx context.Context) error
@@ -479,6 +485,109 @@ func (n *paperlessngx) MustURL() string {
 		panic(err)
 	}
 	return u
+}
+
+// Token obtains a Paperless-ngx API token for the admin user created during
+// setup. It replays the ObtainAuthToken dance: first GET the API root to
+// capture the CSRF cookie (via a cookie jar), then POST the credentials to
+// /api/token/ and return the issued token. The token authenticates against the
+// REST API as `Authorization: Token <token>`.
+//
+// The token is fetched live on every call and is not cached: Paperless-ngx
+// issues a fresh token per request, and the admin user is created during setup,
+// so a disposable test instance tolerates the extra tokens this produces. A
+// non-2xx response or an empty token is reported as an error.
+func (n *paperlessngx) Token(ctx context.Context) (string, error) {
+	baseURL, err := n.URL()
+	if err != nil {
+		return "", errors.Wrap(err, "paperless-ngx: resolve URL")
+	}
+
+	jar, err := cookiejar.New(nil)
+	if err != nil {
+		return "", errors.Wrap(err, "paperless-ngx: create cookie jar")
+	}
+	client := &http.Client{Jar: jar, Timeout: 30 * time.Second}
+
+	// 1. Fetch the API root to obtain the csrftoken cookie. The jar carries it
+	// forward to the token POST, which Django's CSRF check requires.
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, baseURL+"/api/", nil)
+	if err != nil {
+		return "", errors.Wrap(err, "paperless-ngx: build csrf request")
+	}
+	resp, err := client.Do(req)
+	if err != nil {
+		return "", errors.Wrap(err, "paperless-ngx: fetch csrftoken cookie")
+	}
+	_, _ = io.Copy(io.Discard, resp.Body)
+	_ = resp.Body.Close()
+
+	base, err := url.Parse(baseURL)
+	if err != nil {
+		return "", errors.Wrap(err, "paperless-ngx: parse base URL")
+	}
+	csrf := ""
+	for _, c := range jar.Cookies(base) {
+		if c.Name == "csrftoken" {
+			csrf = c.Value
+			break
+		}
+	}
+	if csrf == "" {
+		return "", errors.Errorf("paperless-ngx: no csrftoken cookie received from %s", baseURL+"/api/")
+	}
+
+	// 2. POST the token view with the CSRF token and the admin credentials.
+	payload, err := json.Marshal(map[string]string{
+		"username": n.Username(),
+		"password": n.Password(),
+	})
+	if err != nil {
+		return "", errors.Wrap(err, "paperless-ngx: marshal token request")
+	}
+
+	req, err = http.NewRequestWithContext(ctx, http.MethodPost, baseURL+"/api/token/", bytes.NewReader(payload))
+	if err != nil {
+		return "", errors.Wrap(err, "paperless-ngx: build token request")
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("X-CSRFToken", csrf)
+
+	resp, err = client.Do(req)
+	if err != nil {
+		return "", errors.Wrap(err, "paperless-ngx: create api token")
+	}
+	defer func() { _ = resp.Body.Close() }()
+
+	body, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return "", errors.Wrap(err, "paperless-ngx: read token response")
+	}
+	if resp.StatusCode < http.StatusOK || resp.StatusCode >= http.StatusMultipleChoices {
+		return "", errors.Errorf("paperless-ngx: create api token: unexpected status=%d body=%s", resp.StatusCode, string(body))
+	}
+
+	var out struct {
+		Token string `json:"token"`
+	}
+	if err := json.Unmarshal(body, &out); err != nil {
+		return "", errors.Wrapf(err, "paperless-ngx: decode api token (body=%s)", string(body))
+	}
+	if out.Token == "" {
+		return "", errors.Errorf("paperless-ngx: create api token: empty token (body=%s)", string(body))
+	}
+
+	return out.Token, nil
+}
+
+// MustToken returns the Paperless-ngx API token, panicking if it cannot be
+// obtained. It is the panic-on-error convenience counterpart to Token.
+func (n *paperlessngx) MustToken() string {
+	token, err := n.Token(context.Background())
+	if err != nil {
+		panic(err)
+	}
+	return token
 }
 
 func (n *paperlessngx) Username() string {
