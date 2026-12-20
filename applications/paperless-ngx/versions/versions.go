@@ -83,6 +83,26 @@ func (s *PaperlessNGXTestSuite) TestAdminCredentials() {
 	s.Require().NotEmpty(s.app.Password())
 }
 
+// TestAPIToken verifies the wrapper can obtain a Paperless-ngx API token for the
+// admin user and that the token authenticates against the pinned version's REST
+// API (via `Authorization: Token <token>`, no Basic auth).
+func (s *PaperlessNGXTestSuite) TestAPIToken() {
+	token, err := s.app.Token(s.ctx)
+	s.Require().NoError(err)
+	s.Require().NotEmpty(token)
+
+	req, err := http.NewRequestWithContext(s.ctx, http.MethodGet, s.app.MustURL()+"/api/", nil)
+	s.Require().NoError(err)
+	req.Header.Set("Authorization", "Token "+token)
+
+	resp, err := s.client().Do(req)
+	s.Require().NoError(err)
+	defer func() { _ = resp.Body.Close() }()
+
+	_, _ = io.Copy(io.Discard, resp.Body)
+	s.Require().Equal(http.StatusOK, resp.StatusCode)
+}
+
 // SetupSuite boots a single Paperless-ngx stack (paperless + postgres +
 // valkey) shared by all test methods. The first boot runs DB migrations and
 // model/index setup on startup, so the single generous setupTimeout is applied
