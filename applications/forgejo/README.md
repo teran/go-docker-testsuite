@@ -28,7 +28,7 @@ Constructors accept optional `Option`s (variadic):
 For example:
 
 ```go
-app, err := forgejo.New(ctx, "codeberg.org/forgejo/forgejo:16",
+app, err := forgejo.New(ctx, "codeberg.org/forgejo/forgejo:17.0.4",
     forgejo.WithDisableRegistration(true),
 )
 ```
@@ -40,7 +40,7 @@ These live as versioned integration tests under
 
 | Version | Image                                  |
 |---------|----------------------------------------|
-| 16.0.4  | `codeberg.org/forgejo/forgejo:16.0.4`  |
+| 17.0.4  | `codeberg.org/forgejo/forgejo:17.0.4`  |
 
 ## Default image
 
@@ -48,7 +48,7 @@ There is no default image. `forgejo.New(ctx, image)` **requires an explicit
 image** reference, for example:
 
 ```text
-codeberg.org/forgejo/forgejo:16
+codeberg.org/forgejo/forgejo:17.0.4
 ```
 
 ## How to use
@@ -68,7 +68,7 @@ func main() {
  ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
  defer cancel()
 
- app, err := forgejo.New(ctx, "codeberg.org/forgejo/forgejo:16")
+ app, err := forgejo.New(ctx, "codeberg.org/forgejo/forgejo:17.0.4")
  if err != nil {
   panic(err)
  }
@@ -94,5 +94,5 @@ go test ./applications/forgejo/versions/...
 You can target a single version, for example:
 
 ```sh
-go test ./applications/forgejo/versions/16.0.4/
+go test ./applications/forgejo/versions/17.0.4/
 ```

@@ -9,7 +9,7 @@ import (
 	"github.com/teran/go-docker-testsuite/applications/forgejo/versions"
 )
 
-const image = "codeberg.org/forgejo/forgejo:16.0.4"
+const image = "codeberg.org/forgejo/forgejo:17.0.4"
 
 func TestForgejoVersion(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 60*time.Second)

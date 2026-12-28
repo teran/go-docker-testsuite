@@ -16,7 +16,7 @@ func Example() {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
 
-	app, err := forgejo.New(ctx, "codeberg.org/forgejo/forgejo:16")
+	app, err := forgejo.New(ctx, "codeberg.org/forgejo/forgejo:17.0.4")
 	if err != nil {
 		fmt.Printf("error: %v (is Docker running?)\n", err)
 		return

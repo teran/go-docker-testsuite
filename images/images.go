@@ -59,10 +59,10 @@ const (
 	// squid and tentacle release trains.
 	Ceph = "ghcr.io/teran/ceph-container/ceph:v20.2.4"
 
-	// Forgejo image tag (rootful, pinned to the 16 release line). Forgejo is
+	// Forgejo image tag (rootful, pinned to the 17 release line). Forgejo is
 	// a soft fork of Gitea; the image runs the full Forgejo server backed by
 	// SQLite for lightweight integration testing.
-	Forgejo = "codeberg.org/forgejo/forgejo:16"
+	Forgejo = "codeberg.org/forgejo/forgejo:17.0.4"
 
 	// NetBox image tag: NetBox v4.6 with netbox-docker 5.0.1 support files
 	// (release build; netbox-docker tag scheme v<netbox>-<netboxdocker>).
